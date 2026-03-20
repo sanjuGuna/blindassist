@@ -17,7 +17,7 @@ model = YOLO("yolov8n.pt")
 # -------------------------
 # Mobile camera stream
 # -------------------------
-url = "http://100.74.225.166:8080/video"
+url = "http://10.154.225.166:8080/video"
 cap = cv2.VideoCapture(url)
 
 # -------------------------
