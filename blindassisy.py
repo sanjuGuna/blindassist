@@ -15,10 +15,10 @@ engine.setProperty('rate',150)
 model = YOLO("yolov8n.pt")
 
 # -------------------------
-# Mobile camera stream
+# Mobile camera stream (fallback to built-in webcam if phone not available)
 # -------------------------
-url = "http://10.154.225.166:8080/video"
-cap = cv2.VideoCapture(url)
+# url = "http://YOUR_PHONE_IP:8080/video"  # Uncomment and update with your phone's IP
+cap = cv2.VideoCapture(0)  # Use built-in webcam (camera index 0)
 
 # -------------------------
 # Object priority list
