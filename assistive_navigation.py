@@ -4,13 +4,31 @@ import time
 import pyttsx3
 import threading
 from ultralytics import YOLO
+import socket
 
 # ==========================================
 # Configuration Section
 # ==========================================
-# Replace with your IP Webcam URL, e.g., 'http://192.168.1.100:8080/video'
-# If using a built-in webcam or USB camera, set to 0.
-CAMERA_URL = "http://10.154.33.28:8080/video"
+# *** MOBILE CAMERA SETUP ***
+# 1. Install "IP Webcam" app on your Android phone
+# 2. Open the app and note your phone's IP address (shown in the app)
+# 3. Start the server in the app
+# 4. Update MOBILE_CAMERA_IP below with your phone's IP
+# 5. Keep your phone and PC on the same WiFi network
+
+MOBILE_CAMERA_IP = "10.154.33.28"  # Replace with your phone's IP address
+MOBILE_CAMERA_PORT = 8080
+MOBILE_CAMERA_URL = f"http://{MOBILE_CAMERA_IP}:{MOBILE_CAMERA_PORT}/video"
+
+# Fallback to built-in camera (0) if mobile camera is unavailable
+USE_FALLBACK_CAMERA = True
+FALLBACK_CAMERA_INDEX = 0
+
+# Camera connection timeout
+CAMERA_TIMEOUT = 5  # seconds
+
+# Which camera to use: 'mobile', 'usb', or 'builtin'
+CAMERA_MODE = 'mobile'  # Change to 'builtin' for built-in webcam
 
 # Object Priority Configuration
 HIGH_PRIORITY = ['person', 'car', 'bicycle', 'motorcycle', 'bus', 'truck']
@@ -65,6 +83,39 @@ class TTSEngine:
 # ==========================================
 # Helper Functions
 # ==========================================
+def check_mobile_camera_availability(ip, port, timeout=CAMERA_TIMEOUT):
+    """Check if mobile camera is available by testing connectivity."""
+    try:
+        socket.settimeout(timeout)
+        result = socket.socket(socket.AF_INET, socket.SOCK_STREAM).connect_ex((ip, port))
+        socket.settimeout(None)
+        return result == 0
+    except Exception as e:
+        print(f"Connection check failed: {e}")
+        return False
+
+def init_camera():
+    """Initialize camera based on configuration."""
+    if CAMERA_MODE == 'mobile':
+        print(f"Attempting to connect to mobile camera at {MOBILE_CAMERA_URL}...")
+        
+        # Check if mobile camera is reachable
+        if not check_mobile_camera_availability(MOBILE_CAMERA_IP, MOBILE_CAMERA_PORT):
+            print(f"⚠️  Mobile camera at {MOBILE_CAMERA_IP}:{MOBILE_CAMERA_PORT} is not reachable.")
+            if not USE_FALLBACK_CAMERA:
+                print("ERROR: Mobile camera unavailable and fallback is disabled.")
+                return None
+            print(f"Falling back to built-in camera (index {FALLBACK_CAMERA_INDEX})...")
+            cap = cv2.VideoCapture(FALLBACK_CAMERA_INDEX)
+        else:
+            print("✓ Mobile camera found. Connecting...")
+            cap = cv2.VideoCapture(MOBILE_CAMERA_URL)
+    else:
+        print(f"Using built-in camera (index {FALLBACK_CAMERA_INDEX})...")
+        cap = cv2.VideoCapture(FALLBACK_CAMERA_INDEX)
+    
+    return cap
+
 def get_position(x_center, frame_width):
     third = frame_width / 3
     if x_center < third:
@@ -97,7 +148,15 @@ def get_priority(class_name):
 # Main Application
 # ==========================================
 def main():
-    print("Loading YOLOv8s model (Small model for better accuracy)...")
+    print("=" * 50)
+    print("BLIND ASSIST - Assistive Navigation System")
+    print("=" * 50)
+    print(f"Camera Mode: {CAMERA_MODE}")
+    if CAMERA_MODE == 'mobile':
+        print(f"Mobile Camera: {MOBILE_CAMERA_URL}")
+    print("=" * 50)
+    
+    print("\nLoading YOLOv8s model (Small model for better accuracy)...")
     # Initialize YOLO model (ensure it uses CPU if no GPU available)
     model = YOLO("yolov8s.pt")  # Upgraded from yolov8n to yolov8s
     
@@ -105,12 +164,12 @@ def main():
     tts = TTSEngine()
     tts.speak("System initialized. Starting navigation.", force=True)
     
-    print(f"Connecting to camera: {CAMERA_URL} ...")
-    cap = cv2.VideoCapture(CAMERA_URL)
+    # Initialize Camera
+    cap = init_camera()
     
-    if not cap.isOpened():
-        print("Error: Could not connect to the camera.")
-        tts.speak("Error. Camera disconnected.", force=True)
+    if cap is None or not cap.isOpened():
+        print("ERROR: Could not connect to any camera.")
+        tts.speak("Error. No camera available.", force=True)
         return
 
     frame_count = 0
@@ -120,10 +179,13 @@ def main():
         while True:
             ret, frame = cap.read()
             if not ret:
-                print("Error: Camera disconnected.")
-                tts.speak("Camera feed lost.", force=True)
+                print("Warning: Camera frame not received. Attempting to reconnect...")
+                tts.speak("Camera feed lost. Reconnecting.", force=True)
                 time.sleep(2)  # Wait before trying to reconnect
-                cap = cv2.VideoCapture(CAMERA_URL)
+                cap = init_camera()
+                if cap is None or not cap.isOpened():
+                    print("ERROR: Could not reconnect to camera.")
+                    break
                 continue
                 
             frame = cv2.resize(frame, (FRAME_WIDTH, FRAME_HEIGHT))

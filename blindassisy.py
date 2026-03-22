@@ -2,6 +2,31 @@ import cv2
 from ultralytics import YOLO
 import pyttsx3
 import time
+import socket
+
+# ==========================================
+# Mobile Camera Configuration
+# ==========================================
+# Install "IP Webcam" app on your Android phone and start the server
+# Update your phone's IP address below
+
+MOBILE_CAMERA_IP = "10.154.33.28"  # Replace with your phone's IP
+MOBILE_CAMERA_PORT = 8080
+MOBILE_CAMERA_URL = f"http://{MOBILE_CAMERA_IP}:{MOBILE_CAMERA_PORT}/video"
+
+# Use mobile camera (True) or built-in camera (False)
+USE_MOBILE_CAMERA = True
+CAMERA_TIMEOUT = 5
+
+def check_mobile_camera():
+    """Check if mobile camera is reachable."""
+    try:
+        socket.settimeout(CAMERA_TIMEOUT)
+        result = socket.socket(socket.AF_INET, socket.SOCK_STREAM).connect_ex((MOBILE_CAMERA_IP, MOBILE_CAMERA_PORT))
+        socket.settimeout(None)
+        return result == 0
+    except:
+        return False
 
 # -------------------------
 # Initialize TTS
@@ -12,13 +37,19 @@ engine.setProperty('rate',150)
 # -------------------------
 # Load YOLO model
 # -------------------------
+print("Loading YOLO model...")
 model = YOLO("yolov8n.pt")
+print("✓ Model loaded")
 
 # -------------------------
-# Mobile camera stream (fallback to built-in webcam if phone not available)
+# Mobile camera stream with fallback
 # -------------------------
-# url = "http://YOUR_PHONE_IP:8080/video"  # Uncomment and update with your phone's IP
-cap = cv2.VideoCapture(0)  # Use built-in webcam (camera index 0)
+if USE_MOBILE_CAMERA and check_mobile_camera():
+    print(f"✓ Connecting to mobile camera: {MOBILE_CAMERA_URL}")
+    cap = cv2.VideoCapture(MOBILE_CAMERA_URL)
+else:
+    print("⚠️  Using built-in camera (fallback)")
+    cap = cv2.VideoCapture(0)
 
 # -------------------------
 # Object priority list
@@ -41,12 +72,17 @@ last_time = 0
 
 frame_count = 0
 
+print("Starting detection loop... (Press 'q' to quit)")
 while True:
 
     ret, frame = cap.read()
 
     if not ret:
-        print("Frame not received")
+        print("Frame not received. Reconnecting...")
+        if USE_MOBILE_CAMERA and check_mobile_camera():
+            cap = cv2.VideoCapture(MOBILE_CAMERA_URL)
+        else:
+            cap = cv2.VideoCapture(0)
         continue
 
     frame = cv2.resize(frame,(640,480))
